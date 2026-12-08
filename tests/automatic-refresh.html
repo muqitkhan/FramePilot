@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Automatic fixture refresh regression</title>
+<pre id="result">RUNNING</pre>
+<script>
+(async function () {
+  var output = document.getElementById('result');
+  var cacheKey = 'tvdiag-fixture-catalog-v1';
+  var previousCache = localStorage.getItem(cacheKey);
+  var frame;
+  function assert(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+  function launch(snapshot) {
+    localStorage.setItem(cacheKey, JSON.stringify(snapshot));
+    frame = document.createElement('iframe');
+    frame.src = '../app/index.html';
+    frame.style.cssText = 'width:1280px;height:720px';
+    return new Promise(function (resolve) {
+      frame.onload = function () { resolve(frame.contentDocument); };
+      document.body.appendChild(frame);
+    });
+  }
+  function click(doc, label) {
+    var control = Array.from(doc.querySelectorAll('button')).find(function (button) {
+      return button.textContent.includes(label);
+    });
+    assert(control, 'missing control: ' + label);
+    control.click();
+  }
+  function wait(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+  try {
+    var cold = await launch({depth: [2, 1], outages: [false, true]});
+    click(cold, 'Developer mode');
+    assert(cold.body.textContent.includes('Beyond the Test Signal'), 'cold launch renders cached page');
+    assert(cold.body.textContent.includes('Alternate cut'), 'cold launch renders offline source offer');
+    await wait(100);
+    var snapshot = JSON.parse(localStorage.getItem(cacheKey));
+    assert(snapshot.addedEpisode === false && snapshot.outages[1], 'launch refreshed online source while preserving offline state');
+    frame.remove();
+
+    var browsing = await launch({depth: [2, 1], outages: [false, true]});
+    await wait(100);
+    var visibilityEvents = 0;
+    browsing.addEventListener('visibilitychange', function () { visibilityEvents++; });
+    click(browsing, 'Developer mode');
+    click(browsing, 'The Test Signal');
+    click(browsing, 'Season 1');
+    click(browsing, 'Publish fixture episode');
+    var focus = browsing.querySelector('[data-episode-index="1"]');
+    focus.focus();
+    assert(!browsing.body.textContent.includes('After the Signal'), 'publication alone does not update the screen');
+    var start = frame.contentWindow.performance.now();
+    while (!browsing.body.textContent.includes('After the Signal')) {
+      assert(frame.contentWindow.performance.now() - start < 32000, 'scheduled refresh timed out');
+      await wait(100);
+    }
+    var elapsed = frame.contentWindow.performance.now() - start;
+    assert(elapsed > 25000, 'expected scheduled interval, observed ' + elapsed + ' ms');
+    assert(visibilityEvents === 0, 'no resume occurred');
+    assert(browsing.activeElement === focus, 'scheduled update preserved the focused node');
+    assert(browsing.querySelector('main').dataset.screen === 'fixture-season', 'episode screen stayed open');
+    assert(JSON.parse(localStorage.getItem(cacheKey)).outages[1], 'other source stayed offline');
+    output.textContent = 'PASS: cold launch from cache; scheduled episode update after ' +
+      Math.round(elapsed) + ' ms virtual time; same screen and focus, no resume';
+  } catch (error) {
+    output.textContent = 'FAIL: ' + error.message;
+  } finally {
+    if (frame) frame.remove();
+    if (previousCache === null) localStorage.removeItem(cacheKey);
+    else localStorage.setItem(cacheKey, previousCache);
+  }
+})();
+</script>

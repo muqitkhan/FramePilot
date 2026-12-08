@@ -1,0 +1,64 @@
+<!doctype html><meta charset="utf-8"><title>TV diagnostic regression</title><pre id="result">RUNNING</pre><script>localStorage.removeItem('tvdiag-fixture-catalog-v1');localStorage.removeItem('framepilot-tmdb-credential-v1');localStorage.removeItem('framepilot-tmdb-catalog-v1');</script><iframe id="app"  src="../app/index.html" style="width:1280px;height:720px"></iframe><script>
+(async function(){var out=document.getElementById('result'),f=document.getElementById('app');try{await new Promise(function(r){f.onload=r});var w=f.contentWindow,d=w.document;function assert(x,m){if(!x)throw Error(m)}function key(k){d.dispatchEvent(new w.KeyboardEvent('keydown',{keyCode:k,bubbles:true,cancelable:true}))}function click(t){var b=Array.from(d.querySelectorAll('button')).find(function(x){return x.textContent.indexOf(t)>=0});assert(b,'missing '+t);b.click()}function wait(){return new Promise(function(r){setTimeout(r,100)})}function back(){w.history.back();return wait()}
+w.localStorage.removeItem('tvdiag-events');
+assert(d.body.textContent.includes('Add a TMDB API Read Access Token')&&!d.querySelector('.catalog-card'),'viewer starts with an honest empty catalog');
+['Movies','Shows','Search'].forEach(function(tab){click(tab);assert(d.querySelector('h1').textContent===tab&&!d.querySelector('.catalog-card'),'viewer '+tab+' has no fixtures');});
+click('Home');click('Retry');assert(d.querySelector('[role=status]').textContent.includes('in Settings'),'retry explains missing credential');
+
+['Movies','Shows','Search'].forEach(function(tab){
+  click(tab);key(461);
+  assert(d.querySelector('h1').textContent==='Home','Back from '+tab+' returns Home');
+  assert(d.activeElement.textContent==='Home','Home tab receives focus');
+  assert(!d.querySelector('[role=alertdialog]'),'viewer tab Back does not ask to exit');
+});
+key(461);assert(d.querySelector('[role=alertdialog] h2').textContent==='Exit FramePilot?','Back from Home asks to exit');
+assert(d.activeElement.textContent==='Stay','safe default focus');
+key(39);assert(d.activeElement.textContent==='Exit','remote can reach Exit');
+key(461);assert(!d.querySelector('[role=alertdialog]')&&d.activeElement.textContent==='Home','Back cancels and restores Home focus');
+
+click('Home');click('Developer mode');click('Diagnostic');click('Results');click('Clear event log');await back();await back();assert(d.activeElement.classList.contains('catalog-card'),'home card focus');click('The Test Signal');click('Season 0');click('Episode 1');assert(d.querySelector('p').textContent.indexOf('Season 0 • Episode 1')>=0,'exact special episode');await back();await back();await back();assert(d.activeElement.textContent.indexOf('The Test Signal')>=0,'home focus restored');click('Fixture Search');var search=d.querySelector('input');
+assert(d.activeElement===search,'search immediately receives focus');
+key(461);
+assert(d.activeElement.closest('.catalog-nav'),'Back dismisses search before leaving catalog');
+click('Load more from Fixture A');
+assert(!Array.from(d.querySelectorAll('button')).some(function(b){return b.textContent==='Load more from Fixture A';}),'first source exhausted independently');
+click('Load more from Fixture B');
+assert(d.body.textContent.indexOf('Beyond the Test Signal')>=0,'second page added');
+search.value='Calibration';search.dispatchEvent(new w.Event('input'));
+assert(d.querySelectorAll('#fixture-results .catalog-card').length===2,'same edition merged, alternate cut kept');
+click('Fixture A • Simulate outage');click('Fixture B • Simulate outage');
+assert(d.querySelectorAll('#fixture-results .catalog-card').length===2,'both outages retain cached search results');
+click('Refresh Fixture A');
+click('Fixture A • Restore connection');click('Fixture B • Restore connection');
+click('The Calibration Journey');assert(d.body.textContent.indexOf('Spanish (fixture label)')>=0,'language variant retained');click('Play best available fixture');
+var oldPlayer=d.querySelector('video');
+assert(d.querySelector('[role=status]').textContent.indexOf('Fixture A • 720p')>=0,'known resolution preferred');
+click('Switch to Fixture B');
+assert(!oldPlayer.isConnected&&!oldPlayer.hasAttribute('src')&&d.querySelectorAll('video').length===1,'old player released before switch');
+assert(d.querySelector('[role=status]').textContent.indexOf('Quality unknown')>=0,'unknown label');
+await back();await back();await back();
+click('Fixture Search');click('Fixture B • Simulate outage');var cachedTitles=d.querySelectorAll('#fixture-results .catalog-card').length;
+click('The Test Signal');click('Season 1');assert(!d.body.textContent.includes('After the Signal'),'cached season predates update');
+click('Publish fixture episode');var focusedEpisode=d.querySelector('[data-episode-index="1"]');focusedEpisode.focus();
+d.dispatchEvent(new w.Event('visibilitychange'));
+assert(d.body.textContent.includes('Episode 3 • After the Signal'),'normal resume refresh applied new episode');
+assert(d.activeElement===focusedEpisode&&focusedEpisode.isConnected,'refresh retained remote focus and node');
+click('Episode 3');assert(d.body.textContent.includes('Season 1 • Episode 3'),'new episode opens');
+await back();await back();await back();
+assert(d.querySelectorAll('#fixture-results .catalog-card').length===cachedTitles,'offline source retained cached titles');
+assert(d.body.textContent.includes('Alternate cut'),'offline-only edition retained');
+click('Fixture B • Restore connection');await back();
+click('Diagnostic');click('Poster test');assert(d.activeElement.textContent==='Title 1','first card');key(38);assert(d.activeElement.textContent.indexOf('Slow images')===0,'up to toggles');d.activeElement.click();assert(d.activeElement.textContent==='Slow images: ON','slow toggle retains focus');key(39);assert(d.activeElement.textContent.indexOf('Missing images')===0,'right to missing');d.activeElement.click();assert(d.activeElement.textContent==='Missing images: ON','missing toggle retains focus');key(40);assert(d.activeElement.textContent==='Title 1','down to card');await back();click('Calibration');key(39);assert(d.activeElement.textContent==='Increase inset','calibration focus movement');d.activeElement.click();assert(d.activeElement.textContent==='Increase inset','calibration focus retained');await back();click('Playback');click('Optional online player');
+var originalTimeout=w.setTimeout;
+w.setTimeout=function(fn,delay){return originalTimeout.call(w,fn,delay===15000?0:delay);};
+click('Interstellar (2014)');
+w.setTimeout=originalTimeout;
+var interstellar=d.querySelector('iframe');
+assert(interstellar.src==='https://vidy.st/movie/157336?autoplay=true','exact Interstellar embed');
+await wait();
+assert(d.querySelector('[role=status]').textContent.includes('Playback telemetry unavailable'),'missing telemetry labeled');
+assert(d.querySelector('iframe')===interstellar&&interstellar.isConnected,'missing telemetry does not reload player');
+await back();
+assert(!interstellar.isConnected,'Back removes the Interstellar frame');
+click('Series example');var frame=d.querySelector('iframe');assert(frame.src.indexOf('/tv/1396/1/1?')>=0,'exact Vidy episode route');for(var i=0;i<60;i++)w.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,origin:'https://vidy.st',data:JSON.stringify({event:'timeupdate',currentTime:i})}));assert(d.querySelector('[role=status]').textContent.indexOf('Playback confirmed')===0,'confirmed status');await back();await back();click('Widescreen fixture');Object.defineProperty(d,'hidden',{configurable:true,value:true});d.dispatchEvent(new Event('visibilitychange'));assert(d.querySelector('h1').textContent==='Home','background returns menu');click('Developer mode');click('Diagnostic');click('Results');var result=d.querySelector('.results').textContent;assert((result.match(/media time advanced/g)||[]).length===1,'progress logged once');assert(result.indexOf('Vidy /tv/1396/1/1')>=0,'earlier event retained');await back();await back();assert(!d.querySelector('video,iframe'),'history does not revive a player');out.textContent='PASS: navigation, pagination, cold-cache recovery, edition and language preservation, source switch, automatic episode update and playback history';}catch(e){out.textContent='FAIL: '+e.message;}})();
+</script>

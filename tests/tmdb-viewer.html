@@ -1,0 +1,212 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TMDB viewer integration regression</title>
+<pre id="result">RUNNING</pre>
+<script>
+(async function () {
+  const output = document.querySelector('pre');
+  const credential = 'framepilot-tmdb-credential-v1', cache = 'framepilot-tmdb-catalog-v1';
+  const recent = 'framepilot-tmdb-recent-v1';
+  const testKeys = [credential, cache, recent, 'framepilot-provider-us-v1:directory',
+    'framepilot-provider-us-v1:0:movie', 'framepilot-provider-us-v1:0:tv', 'framepilot-continue-v1'];
+  const previous = testKeys.map(key => localStorage.getItem(key));
+  testKeys.forEach(key => localStorage.removeItem(key));
+  localStorage.removeItem(recent);
+  localStorage.removeItem(credential);
+  localStorage.removeItem(cache);
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'width:1280px;height:720px';
+  function stub() {
+    var responses = {
+      '/movie/popular': {results:[{id:157336,title:'Interstellar',release_date:'2014-11-05'}]},
+      '/tv/popular': {results:[{id:1396,name:'Breaking Bad',first_air_date:'2008-01-20'}]},
+      '/search/multi?include_adult=false&query=Inte': {results:[{id:157336,media_type:'movie',title:'Interstellar',release_date:'2014-11-05'}]},
+      '/search/multi?include_adult=false&query=Interstellar': {results:[{id:157336,media_type:'movie',title:'Interstellar',release_date:'2014-11-05'}]},
+      '/search/multi?include_adult=false&query=NoResults': {results:[]},
+      '/tv/1396': {seasons:[{season_number:0},{season_number:1}]},
+      '/tv/1396/season/1': {episodes:[{season_number:1,episode_number:2,name:'The Cat’s in the Bag…'}]}
+    };
+    var today = new Date();
+    var date = [today.getFullYear(), String(today.getMonth()+1).padStart(2,'0'), String(today.getDate()).padStart(2,'0')].join('-');
+    responses['/discover/movie'] = {results:[
+      {id:41,title:'Recent Movie',release_date:date},
+      {id:41,title:'Duplicate Movie',release_date:date},
+      {id:42,title:'Future Movie',release_date:'2999-01-01'},
+      {id:43,title:'Old Movie',release_date:'1999-01-01'}
+    ]};
+    responses['/discover/tv'] = {results:[{id:41,name:'New Series',first_air_date:date}]};
+    responses['/watch/providers/movie?watch_region=US'] = {results:[{provider_id:8,provider_name:'Netflix'}]};
+    responses['/watch/providers/tv?watch_region=US'] = {results:[{provider_id:8,provider_name:'Netflix'}]};
+    const netflixMovie = {id:157336,title:'Interstellar',release_date:'2014-11-05'};
+    responses['/discover/movie?watch_region=US&with_watch_providers=8&with_watch_monetization_types=flatrate&include_adult=false&page=1'] =
+      {page:1,total_pages:2,results:[netflixMovie]};
+    responses['/discover/movie?watch_region=US&with_watch_providers=8&with_watch_monetization_types=flatrate&include_adult=false&page=2'] =
+      {page:2,total_pages:2,results:[netflixMovie,{id:42,title:'Second Page Movie'}]};
+    responses['/discover/tv?watch_region=US&with_watch_providers=8&with_watch_monetization_types=flatrate&include_adult=false&page=1'] =
+      {page:1,total_pages:1,results:[{id:1396,name:'Breaking Bad'}]};
+    window.requests = [];
+    window.responses = responses;
+    window.XMLHttpRequest = function () {};
+    XMLHttpRequest.prototype = {
+      open: function(_, url) { this.path = url.replace('https://api.themoviedb.org/3', ''); if (this.path.indexOf('/discover/') === 0 && this.path.indexOf('watch_region=') < 0) this.path = this.path.split('?')[0]; },
+      setRequestHeader: function(key, value) { if (key === 'Authorization') this.authorized = value === 'Bearer browser-test-token'; },
+      send: function() {
+        var xhr = this;
+        requests.push(xhr.path);
+        setTimeout(function() {
+          if (window.failMovies && xhr.path === '/movie/popular') { xhr.onerror(); return; }
+          xhr.status = window.rejectCredential || !xhr.authorized ? 401 : responses[xhr.path] ? 200 : 404;
+          xhr.responseText = JSON.stringify(responses[xhr.path] || {});
+          xhr.onload();
+        }, 1);
+      }
+    };
+  }
+  window.framePilotTestXHR = stub.toString();
+  let launches = 0;
+  const launch = () => new Promise(resolve => {
+    frame.onload = resolve;
+    frame.src = 'tmdb-viewer-app.html?launch=' + ++launches;
+  });
+  const wait = (ms = 100) => new Promise(resolve => setTimeout(resolve, ms));
+  const doc = () => frame.contentDocument;
+  const text = () => doc().body.textContent;
+  function assert(value, reason) { if (!value) throw new Error(reason); }
+  function click(label) {
+    const b = Array.from(doc().querySelectorAll('button')).find(b => b.textContent.includes(label));
+    assert(b, 'missing button ' + label);
+    b.click();
+  }
+  function search(query) {
+    const field = doc().querySelector('input');
+    field.value = query;
+    field.dispatchEvent(new Event('input'));
+    click('Find titles');
+  }
+  function playbackEvent(event, currentTime, origin = 'https://www.vidy.st', identity) {
+    const child = frame.contentWindow;
+    const player = doc().querySelector('.player iframe');
+    const payload = {event,currentTime,duration:1200};
+    const message = identity ? {type:'PLAYER_EVENT',data:Object.assign(payload,identity)} : payload;
+    child.dispatchEvent(new child.MessageEvent('message', {
+      origin, source:player.contentWindow, data:JSON.stringify(message)
+    }));
+  }
+  try {
+    document.body.appendChild(frame);
+    await launch();
+    assert(text().includes('Add a TMDB'), 'missing credential state');
+    click('Settings');
+    doc().querySelector('input').value = 'browser-test-token';
+    click('Save token');
+    await wait();
+    click('Back');
+    await wait();
+    assert(text().includes('Interstellar') && text().includes('Breaking Bad'), 'independent shelves');
+    assert(!localStorage.getItem(cache).includes('browser-test-token'), 'credential absent from cache');
+    const featureTitle = () => doc().querySelector('.home-feature h2')?.textContent;
+    assert(featureTitle() === 'Recent Movie', 'feature starts with eligible movie');
+    await wait(8200);
+    assert(featureTitle() === 'New Series', 'automatic advance alternates to series with same numeric ID');
+    const featureOpen = doc().querySelector('.home-feature [data-viewer-key]');
+    featureOpen.focus();
+    await wait(8200);
+    assert(featureTitle() === 'New Series', 'focus pauses the timer');
+    click('Previous');
+    assert(featureTitle() === 'Recent Movie', 'previous changes title without moving focus');
+    click('Next');
+    assert(featureTitle() === 'New Series', 'next changes title');
+    click('Next');
+    assert(featureTitle() === 'Recent Movie', 'duplicate, old and future rows excluded');
+    click('Open Recent Movie');
+    assert(doc().querySelector('h1').textContent === 'Recent Movie', 'OK opens displayed title');
+    click('Back');
+    await wait();
+    assert(doc().activeElement.dataset.viewerKey === 'featured:movie:41', 'Back restores focus on same featured title');
+
+    assert(doc().querySelectorAll('[data-viewer-key^="provider:"]').length === 16, 'all provider tiles');
+    click('Netflix');
+    await wait();
+    assert(text().includes('US availability via TMDB') && text().includes('Interstellar') && text().includes('Breaking Bad'), 'independent Netflix subscription shelves');
+    click('More Movies');
+    await wait();
+    assert(text().includes('Second Page Movie') && doc().querySelectorAll('[data-viewer-key="movie:157336"]').length === 1, 'provider pagination deduplicates');
+    click('Back');
+    await wait();
+    assert(doc().activeElement.dataset.viewerKey === 'provider:0', 'Back restores provider tile');
+    frame.contentWindow.failMovies = true;
+    frame.contentWindow.responses['/tv/popular'].results[0].name = 'Updated show';
+    const focused = doc().querySelector('[data-viewer-key="movie:157336"]');
+    focused.focus();
+    click('Retry');
+    await wait();
+    assert(doc().activeElement === focused && text().includes('Network error'), 'failure preserves focus and reports network status');
+    click('Search');
+    const partial = doc().querySelector('input');
+    partial.value = 'In';
+    partial.dispatchEvent(new Event('input'));
+    assert(!!doc().querySelector('[data-viewer-key="movie:157336"]'), 'cached partial match is immediate');
+    partial.value = 'Inte';
+    partial.dispatchEvent(new Event('input'));
+    await wait(700);
+    const requests = frame.contentWindow.requests;
+    assert(requests.includes('/search/multi?include_adult=false&query=Inte'), 'partial input automatically searches TMDB');
+    assert(!requests.includes('/search/multi?include_adult=false&query=In'), 'rapid input is debounced');
+    assert(doc().activeElement === partial, 'typing focus remains in search field');
+    search('NoResults');
+    await wait();
+    assert(text().includes('No movies or shows found'), 'empty search distinguished');
+    search('Interstellar');
+    await wait();
+    click('Interstellar');
+    click('Try playback with Vidy');
+    assert(doc().querySelector('.player iframe').src.includes('/movie/157336?'), 'movie route uses result ID');
+    playbackEvent('timeupdate', 43, 'https://example.com');
+    assert(frame.contentWindow.FramePilotCollections.watching().length === 0, 'untrusted telemetry ignored');
+    playbackEvent('timeupdate', 43);
+    playbackEvent('pause', 47);
+    playbackEvent('timeupdate', 2000);
+    click('Back');
+    await wait();
+    assert(frame.contentWindow.FramePilotCollections.watching()[0].seconds === 47, 'last valid pause position preserved');
+    assert(doc().activeElement.dataset.viewerKey === 'movie:157336' && !doc().querySelector('.player iframe'), 'Back removes player and restores search card');
+    click('Home');
+    doc().querySelector('[data-viewer-key="watch:movie:157336"]').click();
+    click('Resume');
+    assert(doc().querySelector('.player iframe').src.includes('&progress=47'), 'resume uses reported position');
+    playbackEvent('ended', 1200);
+    click('Back');
+    await wait();
+    assert(!doc().querySelector('[data-viewer-key="watch:movie:157336"]'), 'confirmed completion removes movie');
+    click('Shows');
+    click('Updated show');
+    await wait();
+    click('Season 1');
+    await wait();
+    click('Episode 2');
+    assert(doc().querySelector('.player iframe').src.includes('/tv/1396/1/2?'), 'show uses exact ID, season and episode');
+    playbackEvent('timeupdate', 60, 'https://www.vidy.st', {id:1396,mediaType:'tv',season:1,episode:1});
+    assert(frame.contentWindow.FramePilotCollections.watching().length === 0, 'wrong episode telemetry ignored');
+    playbackEvent('timeupdate', 71, 'https://www.vidy.st', {id:1396,mediaType:'tv',season:1,episode:2});
+    click('Back');
+    await wait();
+    assert(frame.contentWindow.FramePilotCollections.watching()[0].key === 'tv:1396:1:2', 'episode progress is keyed precisely');
+    assert(doc().activeElement.dataset.viewerKey === 'tv:1396', 'show card restored');
+    frame.contentWindow.rejectCredential = true;
+    click('Retry');
+    await wait();
+    assert(text().includes('TMDB rejected the token') && text().includes('Updated show'), 'authentication failure retains cached titles');
+    await launch();
+    assert(text().includes('Interstellar'), 'cached movies appear again on relaunch');
+    output.textContent = 'PASS: TMDB viewer with mocked HTTP, provider pagination, verified telemetry, exact resume routes, focus and cached relaunch';
+  } catch(error) {
+    output.textContent = 'FAIL: ' + error.message;
+  } finally {
+    frame.remove();
+    testKeys.forEach((key, i) => {
+      if (previous[i] === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous[i]);
+    });
+  }
+})();
+</script>
