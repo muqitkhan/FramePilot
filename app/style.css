@@ -131,3 +131,10 @@ body{background:#191b1d;color:#f6f2e9}#app{padding:3.3vh 3.75vw}h1{font-size:1.8
 .exit-dialog{padding:1.1em 1.4em 1.25em;background:#252a36;border:1px solid #625443;border-radius:12px;min-width:14em;text-align:center}
 .exit-dialog h2{margin:0 0 .65em}
 .exit-dialog button:focus{outline:3px solid #efc68d;outline-offset:3px}
+
+/* Recovery controls overlay the embed, so the video viewport never resizes. */
+.vidy-player iframe{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vidy-player .controls,.vidy-recovery{position:absolute;z-index:1;top:4vh;left:4vw;padding:.35em .5em;background:rgba(23,26,35,.94);border-radius:10px}
+.vidy-player .controls[hidden]{display:none}
+.vidy-player iframe:focus{outline:none}
+.vidy-recovery button:focus,.vidy-player .controls button:focus{outline-color:#efc68d}

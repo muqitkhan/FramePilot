@@ -2,7 +2,7 @@
 
 A remote-first movie and TV viewer for LG webOS. FramePilot runs on the TV after installation. It uses TMDB for browsing and search, and Vidy for playback attempts.
 
-**Preview:** [Download 0.4.5 IPK](packages/com.muqit.tvdiagnostic_0.4.5_all.ipk) · **Tested on:** LG 50UQ7570PUJ
+**Preview:** [Download 0.4.6 IPK](packages/com.muqit.tvdiagnostic_0.4.6_all.ipk) · **Tested on:** LG 50UQ7570PUJ
 
 ![FramePilot Home on the LG TV](docs/screenshots/home.jpg)
 
@@ -14,7 +14,7 @@ Enable Developer Mode on your LG and pair the TV with the [webOS TV CLI](https:/
 
 ```sh
 ares-device --system-info --device tv
-ares-install --device tv packages/com.muqit.tvdiagnostic_0.4.5_all.ipk
+ares-install --device tv packages/com.muqit.tvdiagnostic_0.4.6_all.ipk
 ares-launch --device tv com.muqit.tvdiagnostic
 ```
 
@@ -31,11 +31,12 @@ Open Settings on the TV, copy the token on the Mac, and run `ares-inspect --devi
 
 - **Search:** Type a few characters to see results.
 - **Browse by Provider:** Shows US subscription availability. An available listing does not guarantee a playable stream.
-- **Continue Watching:** Resumes from the last position reported by the player.
+- **Continue Watching:** Resumes from the last position reported by the player. If Vidy restarts near the beginning during playback, FramePilot can offer to resume from the prior verified position.
+- **Video fit:** The player uses the full TV viewport. Aspect-preserving video can have black bars.
 - **Back:** Returns a browsing tab to Home. From Home, it opens the exit prompt.
 
 ## License
 
 FramePilot’s original code and documentation are [MIT licensed](LICENSE). See [third-party credits](NOTICE.md).
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. US availability data is provided by JustWatch through TMDB.
+This product uses the TMDB API but is not endorsed or certified by TMDB. US availability data is provided by TMDB.
